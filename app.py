@@ -102,8 +102,9 @@ def metni_ses_icin_duzenle(metin: str) -> str:
     d = re.sub(r"(?<![A-Za-zÇĞİÖŞÜçğıöşü])[Yy](?![A-Za-zÇĞİÖŞÜçğıöşü])", "ye", d)
     d = d.replace("=", " eşittir ")
 
-    # 8. Metinle uyumlu duraksama, vurgulama ve cümle akışı düzenlemesi
+    # 8. Numaralı maddelerin "1. Grafikte" -> "birinci grafikte" gibi yanlış sıfat tamlaması olarak okunmasını önle
     d = re.sub(r"(?m)^\s*(\d+)\.\s*([^:\n]+):\s*", r"\1. adım, \2. ", d)
+    d = re.sub(r"(?m)^\s*(\d+)\.\s+(?!adım\b)", r"\1. madde, ", d)
     d = d.replace(":", ". ")
     d = d.replace(";", ". ")
     d = re.sub(r"[—–]", ", ", d)
@@ -197,13 +198,20 @@ def yarim_cumleleri_tamamla(client: Groq, metin: str, dort_adim_mi: bool = False
     eksik_adim_var = dort_adim_mi and not all(f"{i}." in temiz for i in (1, 2, 3, 4))
 
     if yarim_satir_var or eksik_adim_var:
-        tamamlama_istemi = (
-            "Aşağıdaki Türkçe grafik analiz metnini kontrol et. Metinde yarım kalmış, yüklemi eksik, "
-            "eksik bırakılmış veya nokta ile bitmemiş HİÇBİR cümle kalmasın; 1'den 4'e kadar tüm basamaklar "
-            "(1. Görselin Tanımı, 2. Eksenler ve Bileşenler, 3. Veri Eğilimi ve Kritik Noktalar, 4. Temel Sonuç) "
-            "mevcut bilgilere sadık kalınarak tam, kurallı ve nokta ile biten Türkçe cümlelerle tamamlansın. "
-            "Sadece düzeltilmiş tam metni döndür, başka açıklama yazma:\n\n" + temiz
-        )
+        if dort_adim_mi:
+            tamamlama_istemi = (
+                "Aşağıdaki Türkçe grafik analiz metnini kontrol et. Metinde yarım kalmış, yüklemi eksik, "
+                "eksik bırakılmış veya nokta ile bitmemiş HİÇBİR cümle kalmasın; 1'den 4'e kadar tüm basamaklar "
+                "(1. Görselin Tanımı, 2. Eksenler ve Bileşenler, 3. Veri Eğilimi ve Kritik Noktalar, 4. Temel Sonuç) "
+                "mevcut bilgilere sadık kalınarak tam, kurallı ve nokta ile biten Türkçe cümlelerle tamamlansın. "
+                "Sadece düzeltilmiş tam metni döndür, başka açıklama yazma:\n\n" + temiz
+            )
+        else:
+            tamamlama_istemi = (
+                "Aşağıdaki kısa grafik özetini kontrol et. Numaralı liste veya madde başlığı kullanmadan, "
+                "mevcut bilgilere sadık kalarak yarım kalmış cümleleri 3-4 tam, akıcı ve nokta ile biten "
+                "tek paragraf Türkçe cümleler hâlinde tamamla. Sadece düzeltilmiş metni döndür:\n\n" + temiz
+            )
         try:
             duzeltilmis = groq_metin_yanit_al(client, tamamlama_istemi, max_tokens=1500).strip()
             if duzeltilmis:
@@ -246,7 +254,7 @@ EKSEN_VE_YAZIM_KURALLARI = (
     "- Yatay eksenin altındaki veya sağındaki yazıyı yatay eksen adı, dikey eksenin solundaki 90 derece dik yazılmış yazıyı dikey eksen adı olarak BİREBİR oku; grafikte olmayan bir eksen adı tahmin etme ve eksenleri karıştırma.\n"
     "- Yazılı metinde matematiksel harfleri standart biçimiyle 'x ekseni', 'y ekseni', 'f(x)' olarak yaz; kesinlikle 'iks', 'ye' veya 'fe' diye harf okunuşu yazma.\n"
     "- Birimleri yazarken 'yüzde (%)' veya 'binde (‰)' şeklinde parantez içi sembol tekrarı yapma; yalnızca 'yüzde', 'binde', 'santigrat derece' kelimelerini kullan.\n"
-    "- ÇOK ÖNEMLİ: 1'den 4'e kadar TÜM basamakların her birinde kurallı, yüklemi tam ve nokta ile biten eksiksiz Türkçe cümleler kur. Hiçbir basamakta (1., 2., 3. veya 4. basamakta) cümleyi yarım, eksik veya kesik bırakma.\n"
+    "- Tüm cümleleri kurallı, yüklemi tam ve nokta ile biten eksiksiz Türkçe ile kur; hiçbir cümleyi yarım, eksik veya kesik bırakma.\n"
 )
 
 def soruya_cevap_uret(client: Groq, b64: str, soru: str, gecmis: list[dict]) -> str:
@@ -329,7 +337,7 @@ if gorsel is not None:
     if st.button("Grafiği Analiz Et"):
         if mod.startswith("Detaylı"):
             istem = kapsam + (
-                "Ardından akıcı ve anlaşılır Türkçe ile 4 adımda (her bir basamakta 2-3 tam cümle kurarak ve HİÇBİR basamakta cümleyi yarım bırakmadan) detaylandır:\n"
+                "Ardından akıcı ve anlaşılır Türkçe ile tam olarak şu 4 başlık altında (her bir basamakta 2-3 tam cümle kurarak ve HİÇBİR basamakta cümleyi yarım bırakmadan) detaylandır:\n"
                 "1. Görselin Tanımı: Grafiğin, tablonun veya şeklin ne olduğunu ve konusunu tam cümlelerle belirt.\n"
                 "2. Eksenler ve Bileşenler: Yatay x ekseni ile dikey y ekseninin grafik üzerinde yazan tam adlarını ve birimlerini (veya geometrik elemanları) tam cümlelerle birebir açıkla.\n"
                 "3. Veri Eğilimi ve Kritik Noktalar: Artış, azalış, tepe, dip, açı, kenar ve kesişimleri sayısal değerleriyle ve tam cümlelerle aktar.\n"
@@ -337,7 +345,11 @@ if gorsel is not None:
             )
             dort_adim = True
         else:
-            istem = kapsam + "Ardından 2-3 tam cümlede en önemli sayısal değerleri ve ana sonucu sade bir Türkçe ile, hiçbir cümleyi yarım bırakmadan özetle."
+            istem = kapsam + (
+                "KESİNLİKLE numaralı liste (1., 2., 3., 4.), madde işareti veya ayrı alt başlıklar KULLANMA. "
+                "Görselin konusunu, yatay ve dikey eksenlerini, en önemli sayısal değerlerini ve ana sonucunu "
+                "tek bir akıcı paragraf hâlinde toplam 3-4 tam Türkçe cümleyle kısa ve net biçimde özetle."
+            )
             dort_adim = False
 
         with st.spinner("Görsel kontrol ediliyor ve analiz hazırlanıyor..."):
