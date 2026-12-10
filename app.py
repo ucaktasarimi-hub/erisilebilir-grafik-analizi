@@ -4,7 +4,7 @@ from PIL import Image
 from gtts import gTTS
 from groq import Groq
 
-st.set_page_config(page_title="Erişilebilir Grafik Asistanı", layout="centered")
+st.set_page_config(page_title="Erişilebilir Grafik Analiz Asistanı", layout="centered")
 
 def get_groq_api_key() -> str:
     try:
@@ -27,20 +27,45 @@ def get_groq_api_key() -> str:
 
 def gorseli_base64_yap(dosya) -> str:
     img = Image.open(dosya).convert("RGB")
-    img.thumbnail((1024, 1024))
+    img.thumbnail((1280, 1280))
     tampon = io.BytesIO()
-    img.save(tampon, format="JPEG", quality=85)
+    img.save(tampon, format="JPEG", quality=88)
     return base64.b64encode(tampon.getvalue()).decode("utf-8")
 
 def metni_mp3_yap(metin: str) -> bytes:
     d = metin.replace("*", "").replace("#", "").replace("`", "")
+
+    # 1. Yinelenen birim ve parantez içi sembol tekrarlarını temizle ("yüzde (%)" -> "yüzde", "binde (‰)" -> "binde")
+    d = re.sub(r"\byüzde\s*\(\s*[%‰]+\s*\)", "yüzde", d, flags=re.IGNORECASE)
+    d = re.sub(r"\bbinde\s*\(\s*[%‰]+\s*\)", "binde", d, flags=re.IGNORECASE)
+    d = re.sub(r"\(\s*‰\s*\)", " binde ", d)
+    d = re.sub(r"\(\s*%\s*\)", " yüzde ", d)
+    d = re.sub(r"\(\s*°\s*C\s*\)", " santigrat derece ", d, flags=re.IGNORECASE)
+
+    # 2. Tek kalan sembol ve birimleri akıcı Türkçe okunuşuna çevir
+    d = d.replace("‰", " binde ")
+    d = d.replace("%", " yüzde ")
+    d = re.sub(r"°\s*C\b", " santigrat derece ", d, flags=re.IGNORECASE)
+    d = d.replace("°", " derece ")
+    d = re.sub(r"\bcal\b", " kalori ", d, flags=re.IGNORECASE)
+    d = re.sub(r"\bpH\b", " pe haş ", d, flags=re.IGNORECASE)
+
+    # 3. Eksen ve fonksiyon harflerini fonetik Türkçe okunuşa çevir
+    d = re.sub(r"\bf\s*\(\s*x\s*\)", "ef iks", d, flags=re.IGNORECASE)
     d = re.sub(r"\b[Xx]\s+ve\s+[Yy]\b", "iks ve ye", d)
     d = re.sub(r"\b[Yy]\s+ve\s+[Xx]\b", "ye ve iks", d)
     d = re.sub(r"\b[Yy]\s*[-–]?\s*(eksen\w*)", r"ye \1", d)
     d = re.sub(r"\b[Xx]\s*[-–]?\s*(eksen\w*)", r"iks \1", d)
-    d = re.sub(r"\b[Yy]\s*=", "ye eşittir ", d)
-    d = re.sub(r"\b[Xx]\s*=", "iks eşittir ", d)
+    d = re.sub(r"(?<![A-Za-zÇĞİÖŞÜçğıöşü])[Xx](?![A-Za-zÇĞİÖŞÜçğıöşü])", "iks", d)
+    d = re.sub(r"(?<![A-Za-zÇĞİÖŞÜçğıöşü])[Yy](?![A-Za-zÇĞİÖŞÜçğıöşü])", "ye", d)
+    d = d.replace("=", " eşittir ")
+
+    # 4. Ses motorunu duraksatan parantez ve tireleri sadeleştir
+    d = re.sub(r"[()]", " ", d)
+    d = re.sub(r"[—–]", ", ", d)
+    d = re.sub(r"\s+", " ", d)
     d = re.sub(r"\.\s*\.", ".", re.sub(r"\n+", ". ", d.replace(":", ". "))).strip()
+
     tampon = io.BytesIO()
     gTTS(text=d, lang="tr", slow=False).write_to_fp(tampon)
     tampon.seek(0)
@@ -55,7 +80,7 @@ def aktif_modelleri_getir(client: Groq, haric: tuple) -> list[str]:
     except Exception:
         return []
 
-def groq_gorsel_yanit_al(client: Groq, b64: str, istem: str, max_tokens: int = 500) -> str:
+def groq_gorsel_yanit_al(client: Groq, b64: str, istem: str, max_tokens: int = 550) -> str:
     yedek = ["meta-llama/llama-4-scout-17b-16e-instruct", "meta-llama/llama-4-maverick-17b-128e-instruct"]
     etiketler = ("vision", "scout", "maverick", "-vl", "vl-", "pixtral", "llava", "multimodal", "llama-4", "gemma-3", "qwen", "kimi")
     aktif = aktif_modelleri_getir(client, ("whisper", "guard", "tts", "orpheus", "distil"))
@@ -74,7 +99,7 @@ def groq_gorsel_yanit_al(client: Groq, b64: str, istem: str, max_tokens: int = 5
                     {"type": "text", "text": istem},
                     {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64}"}},
                 ]}],
-                temperature=0.2,
+                temperature=0.1,
                 max_tokens=max_tokens,
             )
             st.session_state["calisan_gorsel_modeli"] = model_adi
@@ -96,13 +121,20 @@ def groq_metin_yanit_al(client: Groq, istem: str, max_tokens: int = 280) -> str:
             yanit = client.chat.completions.create(
                 model=model_adi,
                 messages=[{"role": "user", "content": istem}],
-                temperature=0.2,
+                temperature=0.1,
                 max_tokens=max_tokens,
             )
             return yanit.choices[0].message.content
         except Exception as e:
             son_hata = e
     raise RuntimeError(f"Metin modelinden yanıt alınamadı: {son_hata}")
+
+SES_KURALLARI = (
+    "SESLENDİRME VE EKSEN OKUMA KURALLARI:\n"
+    "- Yatay eksenin altındaki veya sağındaki yazıyı yatay eksen adı, dikey eksenin solundaki 90 derece dik yazılmış yazıyı dikey eksen adı olarak BİREBİR oku; grafikte olmayan bir eksen adı tahmin etme ve eksenleri karıştırma.\n"
+    "- Metni doğrudan sesli okunacak akıcı Türkçe ile yaz. Kesinlikle '%', '‰', '°C' sembolleri ve 'yüzde (%)', 'binde (‰)' gibi parantez içi tekrarlar kullanma; yalnızca 'yüzde', 'binde', 'santigrat derece', 'kalori', 'pe haş' kelimelerini kullan.\n"
+    "- Ses motorunun doğru telaffuz etmesi için 'x ekseni' yerine 'iks ekseni', 'y ekseni' yerine 'ye ekseni', 'f(x)' yerine 'ef iks' yaz.\n"
+)
 
 def soruya_cevap_uret(client: Groq, b64: str, soru: str, gecmis: list[dict]) -> str:
     baglam = ""
@@ -111,15 +143,16 @@ def soruya_cevap_uret(client: Groq, b64: str, soru: str, gecmis: list[dict]) -> 
         baglam = "Önceki konuşma bağlamı (devam sorusuysa dikkate al):\n" + "\n".join(satirlar) + "\n\n"
     temel = (
         "Selamlama veya rol yapma cümleleri kullanma; "
-        "ilk cümleden itibaren doğrudan sorunun cevabını kısa, açık ve sesli okumaya uygun Türkçe ile ver.\n\n"
+        "ilk cümleden itibaren doğrudan sorunun cevabını kısa, açık ve sesli okumaya uygun Türkçe ile ver.\n"
+        + SES_KURALLARI + "\n"
     )
     try:
-        return groq_gorsel_yanit_al(client, b64, "Yüklenen ders grafiğine bakarak soruyu yanıtla. " + temel + baglam + f"Yeni Soru: {soru}", 280)
+        return groq_gorsel_yanit_al(client, b64, "Yüklenen ders grafiğine bakarak soruyu yanıtla. " + temel + baglam + f"Yeni Soru: {soru}", 300)
     except Exception:
         analiz = st.session_state.get("analiz_sonucu", "")
         if not analiz:
             raise
-        return groq_metin_yanit_al(client, "Aşağıdaki grafik analizine göre soruyu yanıtla. " + temel + f"Analiz:\n{analiz}\n\n" + baglam + f"Yeni Soru: {soru}", 280)
+        return groq_metin_yanit_al(client, "Aşağıdaki grafik analizine göre soruyu yanıtla. " + temel + f"Analiz:\n{analiz}\n\n" + baglam + f"Yeni Soru: {soru}", 300)
 
 def sesi_metne_cevir(client: Groq, ses_dosyasi) -> str:
     return client.audio.transcriptions.create(
@@ -132,12 +165,12 @@ if not api_key:
     st.stop()
 
 client = Groq(api_key=api_key)
-st.title("Erişilebilir Grafik Analiz Arayüzü")
-st.write("Görme engelli öğrenciler için sesli ve etkileşimli teknik grafik yorumlama asistanı")
+st.title("Erişilebilir Grafik Analiz Asistanı")
+st.write("Görme yetersizliği olan öğrenciler için sesli ve etkileşimli teknik grafik yorumlama asistanı")
 
 if st.button("Uygulama Kullanım Rehberini Sesli Dinle"):
     rehber = (
-        "Erişilebilir Grafik Analiz Arayüzüne hoş geldiniz. "
+        "Erişilebilir Grafik Analiz Asistanına hoş geldiniz. "
         "Birinci adımda cihazınızdan bir ders grafiği seçebilir veya kamerayla fotoğraf çekebilirsiniz. "
         "İkinci adımda anlatım modunu seçip Grafiği Analiz Et düğmesine basın; açıklama otomatik okunmaya başlar. "
         "Üçüncü adımda mikrofona dokunup sorunuzu söyleyip durdurduğunuzda yanıt otomatik seslendirilir."
@@ -168,11 +201,12 @@ if gorsel is not None:
     mod = st.radio("Anlatım derinliğini belirleyin:", ["Detaylı Öğretim Modu (4 Adımlı Analiz)", "Hızlı Özet Modu (Kısa ve Net)"])
     kapsam = (
         "ÖNCE GÖRSELİN KAPSAMINI KONTROL ET:\n"
-        "- Bu görsel bir ders materyali mi? (Matematik/fen grafiği, veri tablosu, geometrik şekil, teknik şema, devre, harita veya şekilli sınav sorusu)\n"
+        "- Bu görsel bir ders materyali mi? (Matematik/fen/sosyal bilimler grafiği, veri tablosu, geometrik şekil, teknik şema, devre, harita veya şekilli sınav sorusu)\n"
         "- Eğer ders materyali DEĞİLSE (insan, özçekim, manzara, eşya, hayvan, yiyecek vb.) başka HİÇBİR ŞEY YAZMA ve yalnızca şu kelimeyi döndür: KAPSAM_DISI\n\n"
         "EĞER DERS MATERYALİ İSE:\n"
         "- 'Merhaba', 'Hoş geldin', 'Ben senin öğretmeninim' gibi selamlama veya rol yapma cümleleri KULLANMA.\n"
         "- İlk cümlede doğrudan bu görselin ne grafiği, tablosu veya şekli olduğunu söyle.\n"
+        + SES_KURALLARI + "\n"
     )
 
     if st.button("Grafiği Analiz Et"):
@@ -180,7 +214,7 @@ if gorsel is not None:
             istem = kapsam + (
                 "Ardından akıcı ve sesli okumaya uygun Türkçe ile 4 adımda kısa ve öz detaylandır:\n"
                 "1. Görselin Tanımı: Grafiğin, tablonun veya şeklin ne olduğunu ve konusunu belirt.\n"
-                "2. Eksenler ve Bileşenler: Yatay X ekseni ve dikey Y ekseninin adlarını, birimlerini veya geometrik elemanları açıkla.\n"
+                "2. Eksenler ve Bileşenler: Yatay iks ekseni ile dikey ye ekseninin grafik üzerinde yazan tam adlarını ve birimlerini (veya geometrik elemanları) birebir açıkla.\n"
                 "3. Veri Eğilimi ve Kritik Noktalar: Artış, azalış, tepe, dip, açı, kenar ve kesişimleri sayısal değerleriyle aktar.\n"
                 "4. Temel Sonuç: Bu görselden çıkarılması gereken ana bilgiyi özetle."
             )
@@ -189,7 +223,7 @@ if gorsel is not None:
 
         with st.spinner("Görsel kontrol ediliyor ve analiz hazırlanıyor..."):
             try:
-                yanit = groq_gorsel_yanit_al(client, b64_gorsel, istem, 520)
+                yanit = groq_gorsel_yanit_al(client, b64_gorsel, istem, 560)
                 if "KAPSAM_DISI" in yanit.strip().upper():
                     st.session_state["kapsam_disi"] = True
                     st.session_state.pop("analiz_sonucu", None)
@@ -281,4 +315,3 @@ if gorsel is not None:
                         )
                         if idx < len(oncekiler):
                             st.divider()
-# SON
