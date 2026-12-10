@@ -36,7 +36,7 @@ def metni_mp3_yap(metin: str) -> bytes:
     # Ekrandaki x, y, f(x) yazısını bozmadan YALNIZCA SES MOTORU için fonetik düzenleme yapar
     d = metin.replace("*", "").replace("#", "").replace("`", "")
 
-    # 1. Yinelenen birim ve parantez içi sembol tekrarlarını temizle ("yüzde (%)" -> "yüzde", "binde (‰)" -> "binde")
+    # 1. Yinelenen birim ve parantez içi sembol tekrarlarını temizle
     d = re.sub(r"\byüzde\s*\(\s*[%‰]+\s*\)", "yüzde", d, flags=re.IGNORECASE)
     d = re.sub(r"\bbinde\s*\(\s*[%‰]+\s*\)", "binde", d, flags=re.IGNORECASE)
     d = re.sub(r"\(\s*‰\s*\)", " binde ", d)
@@ -51,13 +51,14 @@ def metni_mp3_yap(metin: str) -> bytes:
     d = re.sub(r"\bcal\b", " kalori ", d, flags=re.IGNORECASE)
     d = re.sub(r"\bpH\b", " pe haş ", d, flags=re.IGNORECASE)
 
-    # 3. Eksen ve fonksiyon harflerini ses motorunun yuvarlamaması için virgül duraksamasıyla okut
-    d = re.sub(r"\bf\s*\(\s*[xX]\s*\)", "ef iks", d)
-    d = re.sub(r"\b[Xx]\s+ve\s+[Yy]\b", "iks ve ye", d)
-    d = re.sub(r"\b[Yy]\s+ve\s+[Xx]\b", "ye ve iks", d)
-    d = re.sub(r"\b[Xx]\s*[-–]?\s*(eksen\w*)", r"iks, \1", d, flags=re.IGNORECASE)
+    # 3. Eksen ve fonksiyon harflerini fonetik Türkçe okunuşa çevir
+    # ("iks" kısaltma olarak "i-ke-se" okunduğu için ses motoruna "ikss" gönderilir)
+    d = re.sub(r"\bf\s*\(\s*[xX]\s*\)", "ef ikss", d)
+    d = re.sub(r"\b[Xx]\s+ve\s+[Yy]\b", "ikss ve ye", d)
+    d = re.sub(r"\b[Yy]\s+ve\s+[Xx]\b", "ye ve ikss", d)
+    d = re.sub(r"\b[Xx]\s*[-–]?\s*(eksen\w*)", r"ikss, \1", d, flags=re.IGNORECASE)
     d = re.sub(r"\b[Yy]\s*[-–]?\s*(eksen\w*)", r"ye, \1", d, flags=re.IGNORECASE)
-    d = re.sub(r"(?<![A-Za-zÇĞİÖŞÜçğıöşü])[Xx](?![A-Za-zÇĞİÖŞÜçğıöşü])", "iks", d)
+    d = re.sub(r"(?<![A-Za-zÇĞİÖŞÜçğıöşü])[Xx](?![A-Za-zÇĞİÖŞÜçğıöşü])", "ikss", d)
     d = re.sub(r"(?<![A-Za-zÇĞİÖŞÜçğıöşü])[Yy](?![A-Za-zÇĞİÖŞÜçğıöşü])", "ye", d)
     d = d.replace("=", " eşittir ")
 
