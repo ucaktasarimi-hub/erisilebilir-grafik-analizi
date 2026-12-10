@@ -72,7 +72,13 @@ def metni_ses_icin_duzenle(metin: str) -> str:
     d = re.sub(r"\bcal\b", " kalori ", d, flags=re.IGNORECASE)
     d = re.sub(r"\bpH\b", " pe haş ", d, flags=re.IGNORECASE)
 
-    # 5. Birim veya kavramdan sonra gelen parantez içi açıklamaları "yani" bağlacıyla akıcı hale getir
+    # 5. Fonksiyon ifadelerini parantez kuralından ÖNCE Türkçe harf adlarıyla çevir:
+    # f(x) -> "fe iks", g(x) -> "ge iks", h(x) -> "haş iks" ("if ex" okunmasını önler)
+    d = re.sub(r"(?<![A-Za-zÇĞİÖŞÜçğıöşü])[fF]\s*\(\s*[xX]\s*\)", "fe iks", d)
+    d = re.sub(r"(?<![A-Za-zÇĞİÖŞÜçğıöşü])[gG]\s*\(\s*[xX]\s*\)", "ge iks", d)
+    d = re.sub(r"(?<![A-Za-zÇĞİÖŞÜçğıöşü])[hH]\s*\(\s*[xX]\s*\)", "haş iks", d)
+
+    # 6. Birim veya kavramdan sonra gelen parantez içi açıklamaları "yani" bağlacıyla akıcı hale getir
     def parantez_cevir(m):
         ic = m.group(1).strip()
         if not ic:
@@ -86,18 +92,17 @@ def metni_ses_icin_duzenle(metin: str) -> str:
 
     d = re.sub(r"\s*\(([^()]+)\)", parantez_cevir, d)
 
-    # 6. Eksen ve fonksiyon harflerini doğal ve anlaşılır okut
-    d = re.sub(r"\bf\s*,\s*yani\s*[xX]\s*,", "ef x", d)
-    d = re.sub(r"\bf\s*\(\s*[xX]\s*\)", "ef x", d)
-    d = re.sub(r"\b[Xx]\s*[-–]\s*(eksen\w*)", r"x \1", d, flags=re.IGNORECASE)
-    d = re.sub(r"\b[Yy]\s*[-–]?\s*(eksen\w*)", r"ye, \1", d, flags=re.IGNORECASE)
-    d = re.sub(r"\b[Xx]\s+ve\s+[Yy]\b", "x ve ye", d)
-    d = re.sub(r"\b[Yy]\s+ve\s+[Xx]\b", "ye ve x", d)
-    d = re.sub(r"(?<![A-Za-zÇĞİÖŞÜçğıöşü])X(?![A-Za-zÇĞİÖŞÜçğıöşü])", "x", d)
+    # 7. Eksen ve değişken harflerini saf Türkçe fonetik okunuşa çevir ("ex" / "if" okunmasını önler)
+    d = re.sub(r"\b[Xx]\s*[-–]?\s*(eksen\w*)", r"iks \1", d, flags=re.IGNORECASE)
+    d = re.sub(r"\b[Yy]\s*[-–]?\s*(eksen\w*)", r"ye \1", d, flags=re.IGNORECASE)
+    d = re.sub(r"\b[Xx]\s+ve\s+[Yy]\b", "iks ve ye", d)
+    d = re.sub(r"\b[Yy]\s+ve\s+[Xx]\b", "ye ve iks", d)
+    d = re.sub(r"(?<![A-Za-zÇĞİÖŞÜçğıöşü])[fF](?![A-Za-zÇĞİÖŞÜçğıöşü])", "fe", d)
+    d = re.sub(r"(?<![A-Za-zÇĞİÖŞÜçğıöşü])[Xx](?![A-Za-zÇĞİÖŞÜçğıöşü])", "iks", d)
     d = re.sub(r"(?<![A-Za-zÇĞİÖŞÜçğıöşü])[Yy](?![A-Za-zÇĞİÖŞÜçğıöşü])", "ye", d)
     d = d.replace("=", " eşittir ")
 
-    # 7. Metinle uyumlu duraksama, vurgulama ve cümle akışı düzenlemesi
+    # 8. Metinle uyumlu duraksama, vurgulama ve cümle akışı düzenlemesi
     d = re.sub(r"(?m)^\s*(\d+)\.\s*([^:\n]+):\s*", r"\1. adım, \2. ", d)
     d = d.replace(":", ". ")
     d = d.replace(";", ". ")
@@ -146,6 +151,7 @@ def metni_mp3_yap(metin: str, ses_kodu: str = "tr-TR-EmelNeural") -> bytes:
     # Ağ kesintisi olursa yedek olarak gTTS devreye girer
     yedek_d = re.sub(r"\bEğilim(\w*)", r"Yönelim\1", d)
     yedek_d = re.sub(r"\beğilim(\w*)", r"yönelim\1", yedek_d)
+    yedek_d = re.sub(r"\biks\b", "ikss", yedek_d)
     tampon = io.BytesIO()
     gTTS(text=yedek_d, lang="tr", slow=False).write_to_fp(tampon)
     tampon.seek(0)
@@ -238,7 +244,7 @@ def groq_gorsel_yanit_al(client: Groq, b64: str, istem: str, max_tokens: int = 1
 EKSEN_VE_YAZIM_KURALLARI = (
     "YAZIM, EKSEN OKUMA VE TAM CÜMLE KURALLARI:\n"
     "- Yatay eksenin altındaki veya sağındaki yazıyı yatay eksen adı, dikey eksenin solundaki 90 derece dik yazılmış yazıyı dikey eksen adı olarak BİREBİR oku; grafikte olmayan bir eksen adı tahmin etme ve eksenleri karıştırma.\n"
-    "- Yazılı metinde matematiksel harfleri standart biçimiyle 'x ekseni', 'y ekseni', 'f(x)' olarak yaz; kesinlikle 'iks' veya 'ye' diye harf okunuşu yazma.\n"
+    "- Yazılı metinde matematiksel harfleri standart biçimiyle 'x ekseni', 'y ekseni', 'f(x)' olarak yaz; kesinlikle 'iks', 'ye' veya 'fe' diye harf okunuşu yazma.\n"
     "- Birimleri yazarken 'yüzde (%)' veya 'binde (‰)' şeklinde parantez içi sembol tekrarı yapma; yalnızca 'yüzde', 'binde', 'santigrat derece' kelimelerini kullan.\n"
     "- ÇOK ÖNEMLİ: 1'den 4'e kadar TÜM basamakların her birinde kurallı, yüklemi tam ve nokta ile biten eksiksiz Türkçe cümleler kur. Hiçbir basamakta (1., 2., 3. veya 4. basamakta) cümleyi yarım, eksik veya kesik bırakma.\n"
 )
