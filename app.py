@@ -33,6 +33,7 @@ def gorseli_base64_yap(dosya) -> str:
     return base64.b64encode(tampon.getvalue()).decode("utf-8")
 
 def metni_mp3_yap(metin: str) -> bytes:
+    # Ekrandaki x, y, f(x) yazısını bozmadan YALNIZCA SES MOTORU için fonetik düzenleme yapar
     d = metin.replace("*", "").replace("#", "").replace("`", "")
 
     # 1. Yinelenen birim ve parantez içi sembol tekrarlarını temizle ("yüzde (%)" -> "yüzde", "binde (‰)" -> "binde")
@@ -50,19 +51,20 @@ def metni_mp3_yap(metin: str) -> bytes:
     d = re.sub(r"\bcal\b", " kalori ", d, flags=re.IGNORECASE)
     d = re.sub(r"\bpH\b", " pe haş ", d, flags=re.IGNORECASE)
 
-    # 3. Eksen ve fonksiyon harflerini fonetik Türkçe okunuşa çevir
-    d = re.sub(r"\bf\s*\(\s*x\s*\)", "ef iks", d, flags=re.IGNORECASE)
+    # 3. Eksen ve fonksiyon harflerini ses motorunun yuvarlamaması için virgül duraksamasıyla okut
+    d = re.sub(r"\bf\s*\(\s*[xX]\s*\)", "ef iks", d)
     d = re.sub(r"\b[Xx]\s+ve\s+[Yy]\b", "iks ve ye", d)
     d = re.sub(r"\b[Yy]\s+ve\s+[Xx]\b", "ye ve iks", d)
-    d = re.sub(r"\b[Yy]\s*[-–]?\s*(eksen\w*)", r"ye \1", d)
-    d = re.sub(r"\b[Xx]\s*[-–]?\s*(eksen\w*)", r"iks \1", d)
+    d = re.sub(r"\b[Xx]\s*[-–]?\s*(eksen\w*)", r"iks, \1", d, flags=re.IGNORECASE)
+    d = re.sub(r"\b[Yy]\s*[-–]?\s*(eksen\w*)", r"ye, \1", d, flags=re.IGNORECASE)
     d = re.sub(r"(?<![A-Za-zÇĞİÖŞÜçğıöşü])[Xx](?![A-Za-zÇĞİÖŞÜçğıöşü])", "iks", d)
     d = re.sub(r"(?<![A-Za-zÇĞİÖŞÜçğıöşü])[Yy](?![A-Za-zÇĞİÖŞÜçğıöşü])", "ye", d)
     d = d.replace("=", " eşittir ")
 
-    # 4. Ses motorunu duraksatan parantez ve tireleri sadeleştir
+    # 4. Parantez ve tireleri sadeleştir
     d = re.sub(r"[()]", " ", d)
     d = re.sub(r"[—–]", ", ", d)
+    d = re.sub(r"\s+,", ",", d)
     d = re.sub(r"\s+", " ", d)
     d = re.sub(r"\.\s*\.", ".", re.sub(r"\n+", ". ", d.replace(":", ". "))).strip()
 
@@ -80,7 +82,7 @@ def aktif_modelleri_getir(client: Groq, haric: tuple) -> list[str]:
     except Exception:
         return []
 
-def groq_gorsel_yanit_al(client: Groq, b64: str, istem: str, max_tokens: int = 550) -> str:
+def groq_gorsel_yanit_al(client: Groq, b64: str, istem: str, max_tokens: int = 560) -> str:
     yedek = ["meta-llama/llama-4-scout-17b-16e-instruct", "meta-llama/llama-4-maverick-17b-128e-instruct"]
     etiketler = ("vision", "scout", "maverick", "-vl", "vl-", "pixtral", "llava", "multimodal", "llama-4", "gemma-3", "qwen", "kimi")
     aktif = aktif_modelleri_getir(client, ("whisper", "guard", "tts", "orpheus", "distil"))
@@ -108,7 +110,7 @@ def groq_gorsel_yanit_al(client: Groq, b64: str, istem: str, max_tokens: int = 5
             hatalar.append(f"{model_adi}: {e}")
     raise RuntimeError("Aktif modellerden yanıt alınamadı:\n" + "\n".join(hatalar))
 
-def groq_metin_yanit_al(client: Groq, istem: str, max_tokens: int = 280) -> str:
+def groq_metin_yanit_al(client: Groq, istem: str, max_tokens: int = 300) -> str:
     tercih = ["llama-3.3-70b-versatile", "llama-3.1-8b-instant", "openai/gpt-oss-20b", "openai/gpt-oss-120b", "allam-2-7b"]
     aktif = aktif_modelleri_getir(client, ("whisper", "guard", "tts", "orpheus"))
     adaylar = []
@@ -129,11 +131,11 @@ def groq_metin_yanit_al(client: Groq, istem: str, max_tokens: int = 280) -> str:
             son_hata = e
     raise RuntimeError(f"Metin modelinden yanıt alınamadı: {son_hata}")
 
-SES_KURALLARI = (
-    "SESLENDİRME VE EKSEN OKUMA KURALLARI:\n"
+EKSEN_VE_YAZIM_KURALLARI = (
+    "YAZIM VE EKSEN OKUMA KURALLARI:\n"
     "- Yatay eksenin altındaki veya sağındaki yazıyı yatay eksen adı, dikey eksenin solundaki 90 derece dik yazılmış yazıyı dikey eksen adı olarak BİREBİR oku; grafikte olmayan bir eksen adı tahmin etme ve eksenleri karıştırma.\n"
-    "- Metni doğrudan sesli okunacak akıcı Türkçe ile yaz. Kesinlikle '%', '‰', '°C' sembolleri ve 'yüzde (%)', 'binde (‰)' gibi parantez içi tekrarlar kullanma; yalnızca 'yüzde', 'binde', 'santigrat derece', 'kalori', 'pe haş' kelimelerini kullan.\n"
-    "- Ses motorunun doğru telaffuz etmesi için 'x ekseni' yerine 'iks ekseni', 'y ekseni' yerine 'ye ekseni', 'f(x)' yerine 'ef iks' yaz.\n"
+    "- Yazılı metinde matematiksel harfleri standart biçimiyle 'x ekseni', 'y ekseni', 'f(x)' olarak yaz; kesinlikle 'iks' veya 'ye' diye harf okunuşu yazma.\n"
+    "- Birimleri yazarken 'yüzde (%)' veya 'binde (‰)' şeklinde parantez içi sembol tekrarı yapma; yalnızca 'yüzde', 'binde', 'santigrat derece' kelimelerini kullan.\n"
 )
 
 def soruya_cevap_uret(client: Groq, b64: str, soru: str, gecmis: list[dict]) -> str:
@@ -143,8 +145,8 @@ def soruya_cevap_uret(client: Groq, b64: str, soru: str, gecmis: list[dict]) -> 
         baglam = "Önceki konuşma bağlamı (devam sorusuysa dikkate al):\n" + "\n".join(satirlar) + "\n\n"
     temel = (
         "Selamlama veya rol yapma cümleleri kullanma; "
-        "ilk cümleden itibaren doğrudan sorunun cevabını kısa, açık ve sesli okumaya uygun Türkçe ile ver.\n"
-        + SES_KURALLARI + "\n"
+        "ilk cümleden itibaren doğrudan sorunun cevabını kısa, açık ve akıcı Türkçe ile ver.\n"
+        + EKSEN_VE_YAZIM_KURALLARI + "\n"
     )
     try:
         return groq_gorsel_yanit_al(client, b64, "Yüklenen ders grafiğine bakarak soruyu yanıtla. " + temel + baglam + f"Yeni Soru: {soru}", 300)
@@ -206,15 +208,15 @@ if gorsel is not None:
         "EĞER DERS MATERYALİ İSE:\n"
         "- 'Merhaba', 'Hoş geldin', 'Ben senin öğretmeninim' gibi selamlama veya rol yapma cümleleri KULLANMA.\n"
         "- İlk cümlede doğrudan bu görselin ne grafiği, tablosu veya şekli olduğunu söyle.\n"
-        + SES_KURALLARI + "\n"
+        + EKSEN_VE_YAZIM_KURALLARI + "\n"
     )
 
     if st.button("Grafiği Analiz Et"):
         if mod.startswith("Detaylı"):
             istem = kapsam + (
-                "Ardından akıcı ve sesli okumaya uygun Türkçe ile 4 adımda kısa ve öz detaylandır:\n"
+                "Ardından akıcı ve anlaşılır Türkçe ile 4 adımda kısa ve öz detaylandır:\n"
                 "1. Görselin Tanımı: Grafiğin, tablonun veya şeklin ne olduğunu ve konusunu belirt.\n"
-                "2. Eksenler ve Bileşenler: Yatay iks ekseni ile dikey ye ekseninin grafik üzerinde yazan tam adlarını ve birimlerini (veya geometrik elemanları) birebir açıkla.\n"
+                "2. Eksenler ve Bileşenler: Yatay x ekseni ile dikey y ekseninin grafik üzerinde yazan tam adlarını ve birimlerini (veya geometrik elemanları) birebir açıkla.\n"
                 "3. Veri Eğilimi ve Kritik Noktalar: Artış, azalış, tepe, dip, açı, kenar ve kesişimleri sayısal değerleriyle aktar.\n"
                 "4. Temel Sonuç: Bu görselden çıkarılması gereken ana bilgiyi özetle."
             )
